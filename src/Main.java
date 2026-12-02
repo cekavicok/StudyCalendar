@@ -1,4 +1,5 @@
 import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,11 +13,18 @@ public class Main {
 
         int port = args.length == 1 ? Integer.parseInt(args[0]) : 8080;
 
-        byte[] page = Files.readAllBytes(Path.of("front", "index.html"));
         HttpServer server = HttpServer.create(new InetSocketAddress("localhost", port), 0);
-        server.createContext("/", exchange -> {
+        serveFile(server, "/", Path.of("front", "index.html"), "text/html; charset=UTF-8");
+        serveFile(server, "/script.js", Path.of("front", "script.js"), "text/javascript; charset=UTF-8");
+        server.start();
+        System.out.println("StudyCalendar is running at http://localhost:" + server.getAddress().getPort());
+    }
+
+    private static void serveFile(HttpServer server, String route, Path file, String contentType) throws IOException {
+        byte[] content = Files.readAllBytes(file);
+        server.createContext(route, exchange -> {
             try (exchange) {
-                if (!exchange.getRequestURI().getPath().equals("/")) {
+                if (!exchange.getRequestURI().getPath().equals(route)) {
                     exchange.sendResponseHeaders(404, -1);
                     return;
                 }
@@ -26,12 +34,10 @@ public class Main {
                     return;
                 }
 
-                exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8");
-                exchange.sendResponseHeaders(200, page.length);
-                exchange.getResponseBody().write(page);
+                exchange.getResponseHeaders().set("Content-Type", contentType);
+                exchange.sendResponseHeaders(200, content.length);
+                exchange.getResponseBody().write(content);
             }
         });
-        server.start();
-        System.out.println("StudyCalendar is running at http://localhost:" + server.getAddress().getPort());
     }
 }
