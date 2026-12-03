@@ -3,26 +3,26 @@ CREATE TABLE IF NOT EXISTS Users (
     Username TEXT NOT NULL UNIQUE,
     Name TEXT NOT NULL CHECK (length(Name) < 50),
     Surname TEXT NOT NULL CHECK (length(Surname) < 50),
-    Password_hash TEXT NOT NULL
+    PasswordHash TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS StudyDays (
-    User_id INTEGER NOT NULL REFERENCES Users(Id),
-    Local_date TEXT NOT NULL,
+    IdUser INTEGER NOT NULL REFERENCES Users(Id),
+    LocalDate TEXT NOT NULL,
     Description TEXT,
-    PRIMARY KEY (User_id, Local_date)
+    PRIMARY KEY (IdUser, LocalDate)
 );
 
 CREATE TABLE IF NOT EXISTS Session (
     Id INTEGER PRIMARY KEY,
-    User_id INTEGER NOT NULL REFERENCES Users(Id),
+    IdUser INTEGER NOT NULL REFERENCES Users(Id),
     -- Timestamps are Unix seconds in UTC.
-    Started_at INTEGER NOT NULL,
-    Planned_end_at INTEGER NOT NULL CHECK (Planned_end_at > Started_at),
-    Completed_at INTEGER CHECK (Completed_at >= Started_at),
+    StartedAt INTEGER NOT NULL,
+    PlannedEndAt INTEGER NOT NULL CHECK (PlannedEndAt > StartedAt),
+    CompletedAt INTEGER CHECK (CompletedAt >= StartedAt),
     Note TEXT CHECK(length(Note) < 500)
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS OneActiveSessionPerUser
-    ON Session (User_id)
-    WHERE Completed_at IS NULL;
+    ON Session (IdUser)
+    WHERE CompletedAt IS NULL;
