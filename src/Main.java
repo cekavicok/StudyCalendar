@@ -1,12 +1,11 @@
-import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import handlers.LoginHandler;
+import handlers.StudyDayHandler;
+
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 
 public class Main {
     public static void main(String[] args) throws Exception {
@@ -16,52 +15,53 @@ public class Main {
         }
 
         int port = args.length == 1 ? Integer.parseInt(args[0]) : 8080;
+        long userId = configuredUserId();
+        Path database = Path.of("db", "studycalendar.sqlite");
+        if (!Files.isRegularFile(database)) {
+            throw new IOException("SQLite database not found: " + database);
+        }
+        String jdbcUrl = "jdbc:sqlite:" + database.toUri().toASCIIString() + "?mode=ro";
 
         HttpServer server = HttpServer.create(new InetSocketAddress("localhost", port), 0);
-        serveFile(server, "/", Path.of("front", "index.html"), "text/html; charset=UTF-8");
-        serveFile(server, "/script.js", Path.of("front", "script.js"), "text/javascript; charset=UTF-8");
-        server.createContext("/api/studyday", Main::handleStudyDay);
+        LoginHandler login = new LoginHandler(jdbcUrl, userId,
+                Files.readAllBytes(Path.of("front", "login.html")));
+        server.createContext("/login", login);
+        server.createContext("/logout", login::signOut);
+        serveFile(server, "/", Path.of("front", "index.html"), "text/html; charset=UTF-8", login);
+        serveFile(server, "/script.js", Path.of("front", "script.js"), "text/javascript; charset=UTF-8", login);
+        StudyDayHandler studyDay = new StudyDayHandler(jdbcUrl, userId);
+        server.createContext("/api/studyday", exchange -> {
+            if (!login.isSignedIn(exchange)) {
+                try (exchange) {
+                    exchange.getResponseHeaders().set("Cache-Control", "no-store");
+                    exchange.sendResponseHeaders(401, -1);
+                }
+                return;
+            }
+            studyDay.handle(exchange);
+        });
         server.start();
         System.out.println("StudyCalendar is running at http://localhost:" + server.getAddress().getPort());
     }
 
-    private static void handleStudyDay(HttpExchange exchange) throws IOException {
-        try (exchange) {
-            if (!exchange.getRequestURI().getPath().equals("/api/studyday")) {
-                exchange.sendResponseHeaders(404, -1);
-                return;
+    private static long configuredUserId() {
+        try {
+            long userId = Long.parseLong(System.getenv("STUDYCALENDAR_USER_ID"));
+            if (userId > 0) {
+                return userId;
             }
-            if (!exchange.getRequestMethod().equals("GET")) {
-                exchange.getResponseHeaders().set("Allow", "GET");
-                exchange.sendResponseHeaders(405, -1);
-                return;
-            }
-
-            String query = exchange.getRequestURI().getRawQuery();
-            if (query == null || !query.matches("date=[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
-                exchange.sendResponseHeaders(400, -1);
-                return;
-            }
-            try {
-                LocalDate.parse(query.substring("date=".length()));
-            } catch (DateTimeParseException e) {
-                exchange.sendResponseHeaders(400, -1);
-                return;
-            }
-
-            // Return an empty description until the study-day lookup is connected.
-            byte[] body = "{\"description\":null}".getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
-            exchange.getResponseHeaders().set("Cache-Control", "no-store");
-            exchange.sendResponseHeaders(200, body.length);
-            exchange.getResponseBody().write(body);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Set STUDYCALENDAR_USER_ID to a positive Users.Id.");
         }
+        throw new IllegalArgumentException("Set STUDYCALENDAR_USER_ID to a positive Users.Id.");
     }
 
-    private static void serveFile(HttpServer server, String route, Path file, String contentType) throws IOException {
+    private static void serveFile(HttpServer server, String route, Path file, String contentType,
+                                  LoginHandler login) throws IOException {
         byte[] content = Files.readAllBytes(file);
         server.createContext(route, exchange -> {
             try (exchange) {
+                exchange.getResponseHeaders().set("Cache-Control", "no-store");
                 if (!exchange.getRequestURI().getPath().equals(route)) {
                     exchange.sendResponseHeaders(404, -1);
                     return;
@@ -69,6 +69,16 @@ public class Main {
                 if (!exchange.getRequestMethod().equals("GET")) {
                     exchange.getResponseHeaders().set("Allow", "GET");
                     exchange.sendResponseHeaders(405, -1);
+                    return;
+                }
+
+                if (!login.isSignedIn(exchange)) {
+                    if (route.equals("/")) {
+                        exchange.getResponseHeaders().set("Location", "/login");
+                        exchange.sendResponseHeaders(303, -1);
+                    } else {
+                        exchange.sendResponseHeaders(401, -1);
+                    }
                     return;
                 }
 
