@@ -20,7 +20,7 @@ public class Main {
         if (!Files.isRegularFile(database)) {
             throw new IOException("SQLite database not found: " + database);
         }
-        String jdbcUrl = "jdbc:sqlite:" + database.toUri().toASCIIString() + "?mode=ro";
+        String jdbcUrl = "jdbc:sqlite:" + database.toUri().toASCIIString() + "?mode=rw";
 
         HttpServer server = HttpServer.create(new InetSocketAddress("localhost", port), 0);
         LoginHandler login = new LoginHandler(jdbcUrl, userId,

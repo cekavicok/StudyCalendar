@@ -33,6 +33,12 @@
                 <tbody id="days"></tbody>
             </table>
             <p id="selected-date" aria-live="polite"></p>
+            <form id="description-form" hidden>
+                <p><label for="description">Description</label></p>
+                <textarea id="description" rows="5" cols="24"></textarea>
+                <p><button id="save-description" type="submit">Save</button></p>
+                <p id="description-status" role="status"></p>
+            </form>
         </section>
     </main>
     <script src="/script.js"></script>

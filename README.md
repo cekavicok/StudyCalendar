@@ -1,9 +1,8 @@
 # StudyCalendar
 A self-hosted study planner with a calendar, Pomodoro sessions, automatic study logs, session notes, and a GitHub-style activity heatmap. Built with Java’s built-in HttpServer, SQLite, and vanilla HTML, CSS, and JavaScript.
 
-The current prototype serves a browsable month calendar and reads the selected
-day's description from SQLite. It runs on localhost and uses a configured test
-user. Login and focus sessions are planned.
+The current prototype runs on localhost. Sign in as the configured test user
+to browse the month calendar and read or save a day's description in SQLite.
 
 ## Project structure
 
@@ -13,12 +12,15 @@ StudyCalendar/
 ├── src/
 │   ├── Main.java                     # Java entry point and route registration
 │   ├── handlers/
-│   │   └── StudyDayHandler.java      # Day-description HTTP endpoint
+│   │   ├── LoginHandler.java         # Sign-in, sign-out, and session cookies
+│   │   └── StudyDayHandler.java      # Read and save day descriptions over HTTP
 │   └── queries/
-│       └── StudyDayRepository.java   # SQLite lookup for a day's description
+│       ├── StudyDayRepository.java   # Read and save day descriptions in SQLite
+│       └── UserRepository.java       # SQLite credential lookup for the test user
 ├── front/
 │   ├── index.html      # Calendar markup served at /
-│   ├── script.js       # Month navigation, date selection, and description display
+│   ├── login.html      # Sign-in form served at /login
+│   ├── script.js       # Month navigation, date selection, and description editing
 │   └── style.css       # Placeholder for calendar styles
 ├── db/
 │   └── schema.sql      # SQLite tables and session constraints
