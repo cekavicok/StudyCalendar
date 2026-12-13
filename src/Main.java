@@ -1,6 +1,9 @@
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import handlers.FocusSessionHandler;
 import handlers.LoginHandler;
 import handlers.StudyDayHandler;
+import services.FocusSessionService;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -29,8 +32,16 @@ public class Main {
         server.createContext("/logout", login::signOut);
         serveFile(server, "/", Path.of("front", "index.html"), "text/html; charset=UTF-8", login);
         serveFile(server, "/script.js", Path.of("front", "script.js"), "text/javascript; charset=UTF-8", login);
-        StudyDayHandler studyDay = new StudyDayHandler(jdbcUrl, userId);
-        server.createContext("/api/studyday", exchange -> {
+        server.createContext("/api/studyday", requireSignIn(login, new StudyDayHandler(jdbcUrl, userId)));
+        FocusSessionService focusSessions = new FocusSessionService(jdbcUrl);
+        server.createContext("/api/session/", requireSignIn(login, new FocusSessionHandler(focusSessions, userId)));
+        server.start();
+        System.out.println("StudyCalendar is running at http://localhost:" + server.getAddress().getPort());
+    }
+
+
+    private static HttpHandler requireSignIn(LoginHandler login, HttpHandler handler) {
+        return exchange -> {
             if (!login.isSignedIn(exchange)) {
                 try (exchange) {
                     exchange.getResponseHeaders().set("Cache-Control", "no-store");
@@ -38,11 +49,10 @@ public class Main {
                 }
                 return;
             }
-            studyDay.handle(exchange);
-        });
-        server.start();
-        System.out.println("StudyCalendar is running at http://localhost:" + server.getAddress().getPort());
+            handler.handle(exchange);
+        };
     }
+
 
     private static long configuredUserId() {
         try {

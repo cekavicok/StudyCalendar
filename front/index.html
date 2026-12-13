@@ -11,6 +11,19 @@
         <form action="/logout" method="post">
             <button type="submit">Sign out</button>
         </form>
+        <section aria-labelledby="focus-heading">
+            <h2 id="focus-heading">Focus session</h2>
+            <form id="focus-form">
+                <p><label for="focus-duration">Duration (minutes)</label></p>
+                <p><input id="focus-duration" name="durationMinutes" type="number" min="1" step="1" value="40" required></p>
+                <p>
+                    <button id="start-focus" type="submit" disabled>Start</button>
+                    <button id="stop-focus" type="button" hidden>Stop</button>
+                </p>
+            </form>
+            <p id="focus-countdown" role="timer" aria-label="Time remaining" hidden></p>
+            <p id="focus-status" role="status"></p>
+        </section>
         <section aria-labelledby="month">
             <h2 id="month" aria-live="polite"></h2>
             <nav aria-label="Calendar navigation">
