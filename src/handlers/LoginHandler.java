@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class LoginHandler implements HttpHandler {
@@ -21,15 +22,17 @@ public final class LoginHandler implements HttpHandler {
     private static final int SESSION_SECONDS = 28_800;
     private static final int MAX_FORM_BYTES = 4096;
     private final String jdbcUrl;
-    private final long userId;
     private final byte[] loginPage;
     private final UserRepository users = new UserRepository();
     private final SecureRandom random = new SecureRandom();
-    private final Map<String, Instant> sessions = new ConcurrentHashMap<>();
+    private final Map<String, LoginSession> sessions = new ConcurrentHashMap<>();
 
-    public LoginHandler(String jdbcUrl, long userId, byte[] loginPage) {
+    public LoginHandler(String jdbcUrl, long configuredUserId, byte[] loginPage) {
+        this(jdbcUrl, loginPage);
+    }
+
+    public LoginHandler(String jdbcUrl, byte[] loginPage) {
         this.jdbcUrl = jdbcUrl;
-        this.userId = userId;
         this.loginPage = loginPage;
     }
 
@@ -62,9 +65,14 @@ public final class LoginHandler implements HttpHandler {
     }
 
     public boolean isSignedIn(HttpExchange exchange) {
+        return signedInUserId(exchange).isPresent();
+    }
+
+    public OptionalLong signedInUserId(HttpExchange exchange) {
         String token = sessionToken(exchange);
-        Instant expiresAt = token == null ? null : sessions.get(token);
-        return expiresAt != null && expiresAt.isAfter(Instant.now());
+        LoginSession session = token == null ? null : sessions.get(token);
+        return session != null && session.expiresAt().isAfter(Instant.now())
+                ? OptionalLong.of(session.userId()) : OptionalLong.empty();
     }
 
     public void signOut(HttpExchange exchange) throws IOException {
@@ -127,17 +135,16 @@ public final class LoginHandler implements HttpHandler {
 
         String username = form.getOrDefault("username", "");
         String password = form.getOrDefault("password", "");
-        boolean valid = false;
+        UserRepository.AccountCredentials account = null;
         if (!username.isEmpty() && !password.isEmpty()) {
             try (var connection = DriverManager.getConnection(jdbcUrl)) {
-                String storedPassword = users.findPasswordHash(connection, userId, username);
-                valid = password.equals(storedPassword);
+                account = users.findByUsername(connection, username).orElse(null);
             } catch (SQLException e) {
                 exchange.sendResponseHeaders(500, -1);
                 return;
             }
         }
-        if (!valid) {
+        if (account == null || !password.equals(account.storedCredential())) {
             sendHtml(exchange, 401, """
                     <!doctype html>
                     <html lang="en">
@@ -156,8 +163,8 @@ public final class LoginHandler implements HttpHandler {
         random.nextBytes(tokenBytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
         Instant now = Instant.now();
-        sessions.values().removeIf(expiry -> !expiry.isAfter(now));
-        sessions.put(token, now.plusSeconds(SESSION_SECONDS));
+        sessions.values().removeIf(session -> !session.expiresAt().isAfter(now));
+        sessions.put(token, new LoginSession(account.userId(), now.plusSeconds(SESSION_SECONDS)));
         setSessionCookie(exchange, token, SESSION_SECONDS);
         redirectToCalendar(exchange);
     }
@@ -193,4 +200,6 @@ public final class LoginHandler implements HttpHandler {
         exchange.sendResponseHeaders(status, html.length);
         exchange.getResponseBody().write(html);
     }
+
+    private record LoginSession(long userId, Instant expiresAt) {}
 }

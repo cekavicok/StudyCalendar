@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="server-time-zone" content="{{SERVER_TIME_ZONE}}">
     <title>StudyCalendar</title>
 </head>
 <body>
@@ -52,6 +53,12 @@
                 <p><button id="save-description" type="submit">Save</button></p>
                 <p id="description-status" role="status"></p>
             </form>
+            <section id="study-journal" aria-labelledby="journal-heading" hidden>
+                <h3 id="journal-heading">Study journal</h3>
+                <p id="journal-total"></p>
+                <ul id="journal-sessions" hidden></ul>
+                <p id="journal-status" role="status"></p>
+            </section>
         </section>
     </main>
     <script src="/script.js"></script>

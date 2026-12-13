@@ -5,6 +5,10 @@ const descriptionForm = document.querySelector("#description-form");
 const descriptionInput = document.querySelector("#description");
 const saveButton = document.querySelector("#save-description");
 const descriptionStatus = document.querySelector("#description-status");
+const studyJournal = document.querySelector("#study-journal");
+const journalTotal = document.querySelector("#journal-total");
+const journalSessions = document.querySelector("#journal-sessions");
+const journalStatus = document.querySelector("#journal-status");
 const pendingSaves = new Map();
 const focusForm = document.querySelector("#focus-form");
 const focusDuration = document.querySelector("#focus-duration");
@@ -15,11 +19,29 @@ const focusStatus = document.querySelector("#focus-status");
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
     timeZone: "UTC", dateStyle: "full"
 });
+const serverTimeZone = document.querySelector('meta[name="server-time-zone"]').content;
+// Java sends fixed zones as offsets, which we can apply before reading the UTC date.
+const fixedOffset = /^([+-])(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(serverTimeZone);
+const offsetMilliseconds = fixedOffset
+    ? (fixedOffset[1] === "-" ? -1 : 1)
+        * (Number(fixedOffset[2]) * 3600 + Number(fixedOffset[3]) * 60 + Number(fixedOffset[4] ?? 0)) * 1000
+    : 0;
+const displayTimeZone = fixedOffset || serverTimeZone === "Z" ? "UTC" : serverTimeZone;
+const serverDateFormat = new Intl.DateTimeFormat("en-GB", {
+    timeZone: displayTimeZone,
+    year: "numeric", month: "numeric", day: "numeric"
+});
+const sessionStartFormat = new Intl.DateTimeFormat("en-GB", {
+    timeZone: displayTimeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
+});
 
-function localToday() {
-    const now = new Date();
-    // Use the local date, then represent it as UTC midnight for calendar arithmetic.
-    return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+function localToday(now = Date.now()) {
+    const parts = serverDateFormat.formatToParts(now + offsetMilliseconds);
+    const year = Number(parts.find(part => part.type === "year").value);
+    const month = Number(parts.find(part => part.type === "month").value);
+    const day = Number(parts.find(part => part.type === "day").value);
+    // Represent the server's local date as UTC midnight for calendar arithmetic.
+    return new Date(Date.UTC(year, month - 1, day));
 }
 
 let selectedDate;
@@ -35,6 +57,7 @@ function selectDate(date) {
     setEditorDisabled(true);
     descriptionStatus.textContent = "Loading description…";
     loadStudyDay(selectedDate);
+    loadStudyJournal(selectedDate);
 }
 
 function setEditorDisabled(disabled) {
@@ -60,6 +83,132 @@ async function loadStudyDay(date) {
             descriptionStatus.textContent = "Could not load the description. Select the date to try again.";
         }
     }
+}
+
+async function loadStudyJournal(date) {
+    studyJournal.hidden = false;
+    journalTotal.textContent = "";
+    journalSessions.replaceChildren();
+    journalSessions.hidden = true;
+    journalStatus.textContent = "Loading study journal…";
+
+    const dateKey = date.toISOString().split("T")[0];
+    try {
+        const response = await fetch("/api/journal/day?date=" + dateKey);
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const { totalSeconds, sessions } = await response.json();
+        if (date !== selectedDate) return;
+
+        journalTotal.textContent = "Total study time: " + formatStudyTime(totalSeconds);
+        for (const session of sessions) {
+            const item = document.createElement("li");
+            const started = sessionStartFormat.format(session.startedAt * 1000 + offsetMilliseconds);
+            item.textContent = "Started " + started + " · " + formatStudyTime(session.secondsOnDate) + " on this date";
+            addNoteEditor(item, session);
+            journalSessions.append(item);
+        }
+        journalSessions.hidden = sessions.length === 0;
+        journalStatus.textContent = sessions.length === 0 ? "No completed sessions for this date." : "";
+    } catch {
+        if (date === selectedDate) {
+            journalStatus.textContent = "Could not load the study journal. Select the date to try again.";
+        }
+    }
+}
+
+function addNoteEditor(item, session) {
+    let savedNote = session.note ?? "";
+    const note = document.createElement("p");
+    note.style.whiteSpace = "pre-wrap";
+    note.style.overflowWrap = "anywhere";
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    const form = document.createElement("form");
+    form.hidden = true;
+    const label = document.createElement("label");
+    label.textContent = "Session note";
+    const input = document.createElement("textarea");
+    input.rows = 4;
+    input.cols = 20;
+    label.append(document.createElement("br"), input);
+
+    const actions = document.createElement("p");
+    const saveButton = document.createElement("button");
+    saveButton.type = "submit";
+    saveButton.textContent = "Save note";
+    const cancelButton = document.createElement("button");
+    cancelButton.type = "button";
+    cancelButton.textContent = "Cancel";
+    actions.append(saveButton, " ", cancelButton);
+
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    form.append(label, actions);
+    item.append(note, editButton, form, status);
+
+    function showSavedNote() {
+        note.textContent = savedNote;
+        note.hidden = savedNote === "";
+        editButton.textContent = savedNote === "" ? "Add note" : "Edit note";
+    }
+
+    function closeEditor(message) {
+        form.hidden = true;
+        editButton.hidden = false;
+        status.textContent = message;
+        editButton.focus();
+    }
+
+    editButton.addEventListener("click", () => {
+        input.value = savedNote;
+        status.textContent = "";
+        form.hidden = false;
+        editButton.hidden = true;
+        input.focus();
+    });
+    cancelButton.addEventListener("click", () => closeEditor(""));
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (saveButton.disabled) return;
+
+        const draft = input.value;
+        if (Array.from(draft).length > 499) {
+            status.textContent = "Use 499 characters or fewer.";
+            input.focus();
+            return;
+        }
+
+        input.disabled = saveButton.disabled = cancelButton.disabled = true;
+        status.textContent = "Saving note…";
+        try {
+            const response = await fetch(`/api/journal/note?sessionId=${session.id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ note: draft })
+            });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            savedNote = draft;
+            showSavedNote();
+            closeEditor(savedNote === "" ? "Note cleared." : "Note saved.");
+        } catch {
+            status.textContent = "Could not save the note. Try again.";
+        } finally {
+            input.disabled = saveButton.disabled = cancelButton.disabled = false;
+        }
+    });
+
+    showSavedNote();
+}
+
+function formatStudyTime(seconds) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds / 60) % 60;
+    const remainingSeconds = seconds % 60;
+    const parts = [];
+    if (hours > 0) parts.push(hours + " h");
+    if (minutes > 0) parts.push(minutes + " min");
+    if (remainingSeconds > 0 || parts.length === 0) parts.push(remainingSeconds + " sec");
+    return parts.join(" ");
 }
 
 async function saveDescription(event) {

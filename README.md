@@ -1,10 +1,15 @@
 # StudyCalendar
-A self-hosted study planner with a calendar, Pomodoro sessions, automatic study logs, session notes, and a GitHub-style activity heatmap. Built with Java’s built-in HttpServer, SQLite, and vanilla HTML, CSS, and JavaScript.
+A self-hosted study planner with a calendar, focus sessions, daily study totals, and session notes. Built with Java’s built-in HttpServer, SQLite, and vanilla HTML, CSS, and JavaScript.
 
-The current prototype runs on localhost. Sign in as the configured test user
-to browse the month calendar, save day descriptions, and start or stop a focus
-session. Sessions default to 40 minutes, accept a custom duration, and resume
-from their saved deadline after a refresh or server restart.
+The current prototype runs on localhost and supports separate household
+accounts. Sign in with an account already in SQLite to browse the calendar,
+save day descriptions, and start or stop a focus session. Sessions default to
+40 minutes, accept a custom duration, and resume from their saved deadline
+after a refresh or server restart.
+
+Select a calendar date to view its completed sessions, daily study total, and
+session notes. You can add or edit notes from the journal. The server's system
+time zone determines calendar dates and daily totals.
 
 ## Project structure
 
@@ -16,17 +21,19 @@ StudyCalendar/
 │   ├── handlers/
 │   │   ├── FocusSessionHandler.java   # Start, look up, and stop sessions over HTTP
 │   │   ├── LoginHandler.java         # Sign-in, sign-out, and session cookies
-│   │   └── StudyDayHandler.java      # Read and save day descriptions over HTTP
+│   │   ├── StudyDayHandler.java      # Read and save day descriptions over HTTP
+│   │   └── StudyJournalHandler.java  # Daily journal, range totals, and session notes
 │   ├── queries/
-│   │   ├── FocusSessionRepository.java # Store and complete sessions in SQLite
+│   │   ├── FocusSessionRepository.java # Store, complete, and query sessions and notes
 │   │   ├── StudyDayRepository.java    # Read and save day descriptions in SQLite
-│   │   └── UserRepository.java        # SQLite credential lookup for the test user
+│   │   └── UserRepository.java        # Look up and create accounts in SQLite
 │   └── services/
-│       └── FocusSessionService.java  # Session duration, deadlines, and expiry
+│       ├── FocusSessionService.java  # Session duration, deadlines, and expiry
+│       └── StudyJournalService.java  # Day and range totals, plus note validation
 ├── front/
-│   ├── index.html      # Calendar and focus timer served at /
+│   ├── index.html      # Calendar, focus timer, and journal served at /
 │   ├── login.html      # Sign-in form served at /login
-│   ├── script.js       # Calendar navigation, description editing, and countdown
+│   ├── script.js       # Calendar navigation, countdown, and description and note editing
 │   └── style.css       # Placeholder for calendar styles
 ├── db/
 │   └── schema.sql      # SQLite tables and session constraints
@@ -40,3 +47,5 @@ StudyCalendar/
 ## Development
 
 See [INSTRUCTIONS.md](INSTRUCTIONS.md) for development setup and troubleshooting.
+Startup no longer requires `STUDYCALENDAR_USER_ID`. Sign in using an account
+that exists in the local database.

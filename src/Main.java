@@ -3,12 +3,17 @@ import com.sun.net.httpserver.HttpServer;
 import handlers.FocusSessionHandler;
 import handlers.LoginHandler;
 import handlers.StudyDayHandler;
+import handlers.StudyJournalHandler;
 import services.FocusSessionService;
+import services.StudyJournalService;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZoneId;
+import java.util.function.LongFunction;
 
 public class Main {
     public static void main(String[] args) throws Exception {
@@ -18,7 +23,6 @@ public class Main {
         }
 
         int port = args.length == 1 ? Integer.parseInt(args[0]) : 8080;
-        long userId = configuredUserId();
         Path database = Path.of("db", "studycalendar.sqlite");
         if (!Files.isRegularFile(database)) {
             throw new IOException("SQLite database not found: " + database);
@@ -26,49 +30,45 @@ public class Main {
         String jdbcUrl = "jdbc:sqlite:" + database.toUri().toASCIIString() + "?mode=rw";
 
         HttpServer server = HttpServer.create(new InetSocketAddress("localhost", port), 0);
-        LoginHandler login = new LoginHandler(jdbcUrl, userId,
+        LoginHandler login = new LoginHandler(jdbcUrl,
                 Files.readAllBytes(Path.of("front", "login.html")));
         server.createContext("/login", login);
         server.createContext("/logout", login::signOut);
-        serveFile(server, "/", Path.of("front", "index.html"), "text/html; charset=UTF-8", login);
-        serveFile(server, "/script.js", Path.of("front", "script.js"), "text/javascript; charset=UTF-8", login);
-        server.createContext("/api/studyday", requireSignIn(login, new StudyDayHandler(jdbcUrl, userId)));
+        String calendar = Files.readString(Path.of("front", "index.html"))
+                .replace("{{SERVER_TIME_ZONE}}", ZoneId.systemDefault().normalized().getId());
+        serveFile(server, "/", calendar.getBytes(StandardCharsets.UTF_8), "text/html; charset=UTF-8", login);
+        serveFile(server, "/script.js", Files.readAllBytes(Path.of("front", "script.js")),
+                "text/javascript; charset=UTF-8", login);
+        server.createContext("/api/studyday", requireSignIn(login, userId -> new StudyDayHandler(jdbcUrl, userId)));
         FocusSessionService focusSessions = new FocusSessionService(jdbcUrl);
-        server.createContext("/api/session/", requireSignIn(login, new FocusSessionHandler(focusSessions, userId)));
+        server.createContext("/api/session/", requireSignIn(login, userId -> new FocusSessionHandler(focusSessions, userId)));
+        StudyJournalService journal = new StudyJournalService(jdbcUrl);
+        HttpHandler journalHandler = requireSignIn(login, userId -> new StudyJournalHandler(journal, userId));
+        server.createContext("/api/journal/day", journalHandler);
+        server.createContext("/api/journal/note", journalHandler);
+        server.createContext("/api/journal/totals", journalHandler);
         server.start();
         System.out.println("StudyCalendar is running at http://localhost:" + server.getAddress().getPort());
     }
 
 
-    private static HttpHandler requireSignIn(LoginHandler login, HttpHandler handler) {
+    private static HttpHandler requireSignIn(LoginHandler login, LongFunction<HttpHandler> handlerForUser) {
         return exchange -> {
-            if (!login.isSignedIn(exchange)) {
+            var userId = login.signedInUserId(exchange);
+            if (userId.isEmpty()) {
                 try (exchange) {
                     exchange.getResponseHeaders().set("Cache-Control", "no-store");
                     exchange.sendResponseHeaders(401, -1);
                 }
                 return;
             }
-            handler.handle(exchange);
+            handlerForUser.apply(userId.getAsLong()).handle(exchange);
         };
     }
 
 
-    private static long configuredUserId() {
-        try {
-            long userId = Long.parseLong(System.getenv("STUDYCALENDAR_USER_ID"));
-            if (userId > 0) {
-                return userId;
-            }
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Set STUDYCALENDAR_USER_ID to a positive Users.Id.");
-        }
-        throw new IllegalArgumentException("Set STUDYCALENDAR_USER_ID to a positive Users.Id.");
-    }
-
-    private static void serveFile(HttpServer server, String route, Path file, String contentType,
-                                  LoginHandler login) throws IOException {
-        byte[] content = Files.readAllBytes(file);
+    private static void serveFile(HttpServer server, String route, byte[] content, String contentType,
+                                  LoginHandler login) {
         server.createContext(route, exchange -> {
             try (exchange) {
                 exchange.getResponseHeaders().set("Cache-Control", "no-store");

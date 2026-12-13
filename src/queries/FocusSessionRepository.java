@@ -2,6 +2,8 @@ package queries;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -76,5 +78,50 @@ public final class FocusSessionRepository {
         }
     }
 
+    public List<CompletedSession> findCompletedOverlapping(Connection connection, long userId,
+                                                            long rangeStart, long rangeEnd) throws SQLException {
+        if (rangeStart >= rangeEnd) {
+            throw new IllegalArgumentException("Range end must be after range start");
+        }
+
+        String sql = """
+                SELECT Id, StartedAt, CompletedAt, Note
+                FROM Session
+                WHERE IdUser = ? AND StartedAt < ? AND CompletedAt > ? AND CompletedAt > StartedAt
+                ORDER BY StartedAt, Id
+                """;
+
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, userId);
+            statement.setLong(2, rangeEnd);
+            statement.setLong(3, rangeStart);
+            try (var results = statement.executeQuery()) {
+                List<CompletedSession> sessions = new ArrayList<>();
+                while (results.next()) {
+                    sessions.add(new CompletedSession(results.getLong("Id"),
+                            results.getLong("StartedAt"), results.getLong("CompletedAt"), results.getString("Note")));
+                }
+                return sessions;
+            }
+        }
+    }
+
+    public boolean saveNote(Connection connection, long userId, long sessionId, String note) throws SQLException {
+        String sql = """
+                UPDATE Session
+                SET Note = ?
+                WHERE IdUser = ? AND Id = ? AND CompletedAt IS NOT NULL
+                """;
+
+        try (var statement = connection.prepareStatement(sql)) {
+            statement.setString(1, note);
+            statement.setLong(2, userId);
+            statement.setLong(3, sessionId);
+            return statement.executeUpdate() == 1;
+        }
+    }
+
     public record ActiveSession(long id, long startedAt, long plannedEndAt) {}
+
+    public record CompletedSession(long id, long startedAt, long completedAt, String note) {}
 }
