@@ -1,4 +1,5 @@
 const monthHeading = document.querySelector("#month");
+const monthTotal = document.querySelector("#month-total");
 const days = document.querySelector("#days");
 const selectedDateLabel = document.querySelector("#selected-date");
 const descriptionForm = document.querySelector("#description-form");
@@ -46,6 +47,7 @@ function localToday(now = Date.now()) {
 
 let selectedDate;
 let visibleMonth;
+let totalsRequest = 0;
 let activeFocusSession;
 let focusTimeout;
 
@@ -261,6 +263,7 @@ function renderMonth() {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = day;
+        button.dataset.date = date.toISOString().slice(0, 10);
         button.setAttribute("aria-label", dayFormat.format(date));
         button.setAttribute("aria-pressed", String(date.getTime() === selectedDate?.getTime()));
         if (date.getTime() === today) button.setAttribute("aria-current", "date");
@@ -270,6 +273,39 @@ function renderMonth() {
             selectDate(date);
         });
         cell.append(button);
+    }
+    loadMonthTotals();
+}
+
+async function loadMonthTotals() {
+    const request = ++totalsRequest;
+    const nextMonth = new Date(visibleMonth);
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+    const start = visibleMonth.toISOString().slice(0, 10);
+    const end = nextMonth.toISOString().slice(0, 10);
+    monthTotal.textContent = "Loading monthly study time…";
+
+    try {
+        const response = await fetch(`/api/journal/totals?start=${start}&end=${end}`);
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const totals = await response.json();
+        if (request !== totalsRequest) return;
+
+        const byDate = new Map(totals.map(day => [day.date, day.totalSeconds]));
+        let total = 0;
+        for (const button of days.querySelectorAll("button")) {
+            const date = button.dataset.date;
+            const seconds = byDate.get(date);
+            total += seconds;
+            button.dataset.totalSeconds = String(seconds);
+            button.title = "Study time: " + formatStudyTime(seconds);
+            button.setAttribute("aria-label", dayFormat.format(new Date(date)) + ", " + button.title);
+        }
+        monthTotal.textContent = "Total study time this month: " + formatStudyTime(total);
+    } catch {
+        if (request === totalsRequest) {
+            monthTotal.textContent = "Could not load study times. Reload to try again.";
+        }
     }
 }
 
@@ -331,6 +367,7 @@ async function loadActiveFocusSession(inactiveMessage = "") {
         const response = await fetch("/api/session/active");
         if (response.status === 204) {
             showInactiveFocus(inactiveMessage);
+            if (inactiveMessage) loadMonthTotals();
         } else if (response.ok) {
             showFocusCountdown(await response.json(), "Focus session in progress.");
         } else {
@@ -355,6 +392,7 @@ async function stopFocusSession() {
         const response = await fetch(`/api/session/stop?sessionId=${session.id}`, { method: "POST" });
         if (response.ok) {
             showInactiveFocus("Focus session stopped.");
+            loadMonthTotals();
             return;
         }
         if (response.status === 404) {

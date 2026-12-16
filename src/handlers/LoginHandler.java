@@ -3,6 +3,7 @@ package handlers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import queries.UserRepository;
+import services.PasswordHasher;
 
 import java.io.IOException;
 import java.net.URLDecoder;
@@ -24,6 +25,7 @@ public final class LoginHandler implements HttpHandler {
     private final String jdbcUrl;
     private final byte[] loginPage;
     private final UserRepository users = new UserRepository();
+    private final PasswordHasher hasher = new PasswordHasher();
     private final SecureRandom random = new SecureRandom();
     private final Map<String, LoginSession> sessions = new ConcurrentHashMap<>();
 
@@ -144,7 +146,7 @@ public final class LoginHandler implements HttpHandler {
                 return;
             }
         }
-        if (account == null || !password.equals(account.storedCredential())) {
+        if (account == null || !hasher.verify(password, account.storedCredential())) {
             sendHtml(exchange, 401, """
                     <!doctype html>
                     <html lang="en">

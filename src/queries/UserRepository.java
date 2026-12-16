@@ -7,7 +7,7 @@ import java.util.OptionalLong;
 
 public final class UserRepository {
     public OptionalLong createAccount(Connection connection, String username, String firstName, String surname,
-                                      String storedCredential) throws SQLException {
+                                      String passwordHash) throws SQLException {
         String sql = """
                 INSERT INTO Users (Username, Name, Surname, PasswordHash)
                 VALUES (?, ?, ?, ?)
@@ -18,7 +18,7 @@ public final class UserRepository {
             statement.setString(1, username);
             statement.setString(2, firstName);
             statement.setString(3, surname);
-            statement.setString(4, storedCredential);
+            statement.setString(4, passwordHash);
             try (var results = statement.executeQuery()) {
                 return results.next() ? OptionalLong.of(results.getLong("Id")) : OptionalLong.empty();
             }

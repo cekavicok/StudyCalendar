@@ -2,6 +2,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import handlers.FocusSessionHandler;
 import handlers.LoginHandler;
+import handlers.RegisterHandler;
 import handlers.StudyDayHandler;
 import handlers.StudyJournalHandler;
 import services.FocusSessionService;
@@ -33,6 +34,8 @@ public class Main {
         LoginHandler login = new LoginHandler(jdbcUrl,
                 Files.readAllBytes(Path.of("front", "login.html")));
         server.createContext("/login", login);
+        server.createContext("/register", new RegisterHandler(jdbcUrl,
+                Files.readAllBytes(Path.of("front", "register.html"))));
         server.createContext("/logout", login::signOut);
         String calendar = Files.readString(Path.of("front", "index.html"))
                 .replace("{{SERVER_TIME_ZONE}}", ZoneId.systemDefault().normalized().getId());
