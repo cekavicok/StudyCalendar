@@ -2,7 +2,7 @@
 A self-hosted study planner with a calendar, focus sessions, daily study totals, and session notes. Built with Java’s built-in HttpServer, SQLite, and vanilla HTML, CSS, and JavaScript.
 
 The current prototype runs on localhost and supports separate household
-accounts. Sign in with an account already in SQLite to browse the calendar,
+accounts. Register an account and sign in to browse the calendar,
 save day descriptions, and start or stop a focus session. Sessions default to
 40 minutes, accept a custom duration, and resume from their saved deadline
 after a refresh or server restart.
@@ -21,6 +21,7 @@ StudyCalendar/
 │   ├── handlers/
 │   │   ├── FocusSessionHandler.java   # Start, look up, and stop sessions over HTTP
 │   │   ├── LoginHandler.java         # Sign-in, sign-out, and session cookies
+│   │   ├── RegisterHandler.java      # Registration form and account creation
 │   │   ├── StudyDayHandler.java      # Read and save day descriptions over HTTP
 │   │   └── StudyJournalHandler.java  # Daily journal, range totals, and session notes
 │   ├── queries/
@@ -28,11 +29,14 @@ StudyCalendar/
 │   │   ├── StudyDayRepository.java    # Read and save day descriptions in SQLite
 │   │   └── UserRepository.java        # Look up and create accounts in SQLite
 │   └── services/
+│       ├── AccountService.java       # Hash passwords before saving new accounts
 │       ├── FocusSessionService.java  # Session duration, deadlines, and expiry
+│       ├── PasswordHasher.java       # Generate and verify salted password hashes
 │       └── StudyJournalService.java  # Day and range totals, plus note validation
 ├── front/
 │   ├── index.html      # Calendar, focus timer, and journal served at /
 │   ├── login.html      # Sign-in form served at /login
+│   ├── register.html   # Registration form served at /register
 │   ├── script.js       # Calendar navigation, countdown, and description and note editing
 │   └── style.css       # Placeholder for calendar styles
 ├── db/
@@ -46,9 +50,19 @@ StudyCalendar/
 
 ## Development
 
-See [INSTRUCTIONS.md](INSTRUCTIONS.md) for development setup and troubleshooting.
-Startup no longer requires `STUDYCALENDAR_USER_ID`. Sign in using an account
-that exists in the local database.
+1. Open the project in IntelliJ IDEA, select a JDK, and add SQLite JDBC to
+   the module's runtime dependencies.
+2. For a fresh installation, create `db/studycalendar.sqlite` and run
+   [db/schema.sql](db/schema.sql) against it. The server expects the file
+   to exist at startup.
+3. Run `Main` from the project root. Skip the outdated
+   `STUDYCALENDAR_USER_ID` step in [INSTRUCTIONS.md](INSTRUCTIONS.md).
+4. Open [Register](http://localhost:8080/register) to create an account.
+   Registration redirects you to [Sign in](http://localhost:8080/login).
+
+StudyCalendar stores a salted PBKDF2-HMAC-SHA256 hash for each new password.
+Login sessions live in memory, so sign in again after restarting the server.
+Your focus session stays in SQLite and keeps its original deadline.
 
 ## Deployment and HTTPS roadmap
 
@@ -76,8 +90,7 @@ passwords or session cookies over plain HTTP on an untrusted network.
    browser requests and redirects same-origin. When adding listener options,
    separate server creation and configuration from route registration.
    Both JDK servers can share the same handlers, account checks and sessions.
-2. **Before network deployment**, replace direct password comparison with
-   password hashing and test proxy trust boundaries. Keep `HttpOnly` and
+2. **Before network deployment**, test proxy trust boundaries. Keep `HttpOnly` and
    `SameSite=Strict` on session cookies. Set `Secure` when issuing and
    clearing cookies for native HTTPS or HTTPS terminated by a trusted proxy.
    Allow cookies without `Secure` only for local HTTP.
